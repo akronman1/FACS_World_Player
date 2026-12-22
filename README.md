@@ -15,14 +15,6 @@ Play local Windows scene bundles in Unity 2022.3. World Player inspects the bund
 
 The ClientSim fix defers early registration of player objects while ClientSim starts. It restores the previous Udon manager state even if startup fails. The reported SDK3 startup problem was confirmed resolved by the reporter. Other worlds can still have missing scripts or network references. Local simulation cannot reconstruct missing bindings or reproduce live multiplayer.
 
-### Установка на Windows
-
-1. Закройте Unity и сделайте резервную копию. Подготовьте отдельный проект Unity 2022.3 с SDK3 Worlds и ClientSim либо SDK2 и CyanEmu 0.3.10. Оставьте включёнными Reload Domain и Reload Scene.
-2. Установите Python 3 с командой `py` и выполните `py -m pip install lz4 UnityPy`.
-3. Поместите `com.facs01.utilities` в `Packages`, а `FACS_ShaderDecompiler` в корень проекта рядом с `Assets`. Не устанавливайте вторую копию FACS. Сохраните локальные изменения перед заменой. Если одноимённая папка Python уже занята другой версией, используйте отдельный проект.
-4. Для SDK3 включите ClientSim. Только для SDK2 примените скрипт CyanEmu из шага 5 выше, сначала с `--check`, затем без него.
-5. Откройте пустую сцену и выберите **FACS Utils → Asset Bundle → World Player**. Укажите доверенный локальный файл мира для Windows. Перед изменением слоёв и матрицы столкновений проверьте настройки проекта.
-
 ### Legacy World Player v0.2 (historical)
 
 The following notes describe [the earlier revision](https://github.com/akronman1/FACS_Utilities/tree/ec6f9b3f7fc151d9ec8daffc8a7431777cf86147). Use that revision for the original v0.2 installation procedure.
