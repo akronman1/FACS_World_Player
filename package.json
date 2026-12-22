@@ -1,0 +1,12 @@
+{
+  "name": "com.akronman1.facs-world-player",
+  "version": "0.5.7-preview.1",
+  "displayName": "FACS World Player",
+  "unity": "2022.3",
+  "description": "Open local Windows VRChat worlds in Play Mode with FACS Utilities.",
+  "license": "OSL-3.0",
+  "vpmDependencies": {
+    "com.facs01.facs_utilities": ">=25.5.27"
+  },
+  "documentationUrl": "https://github.com/akronman1/FACS_World_Player#readme"
+}

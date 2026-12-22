@@ -1,0 +1,9 @@
+{
+  "name": "FACS.WorldPlayer.Editor",
+  "rootNamespace": "FACS.WorldPlayer.Editor",
+  "includePlatforms": [
+    "Editor"
+  ],
+  "references": [],
+  "autoReferenced": true
+}

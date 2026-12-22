@@ -107,13 +107,11 @@ def main():
     parser.add_argument('--check', action='store_true', help='Validate only, do not change files')
     args = parser.parse_args()
     root = args.project.resolve()
-    base = Path(__file__).resolve().parents[1] / 'com.facs01.utilities'
     cyan = root / 'Assets/CyanEmu/Scripts/CyanEmuMain.cs'
-    facs = root / 'Packages/com.facs01.utilities/Editor'
     if not (root / 'ProjectSettings/ProjectVersion.txt').is_file():
         raise ValueError('Not a Unity project root: ' + str(root))
-    if not cyan.is_file() or not (facs / 'FACSLoadBundle.cs').is_file():
-        raise ValueError('CyanEmu or embedded FACS package not found at expected path. No files changed.')
+    if not cyan.is_file():
+        raise ValueError('CyanEmu not found at expected path. No files changed.')
     raw = cyan.read_bytes()
     bom = raw.startswith(b'\xef\xbb\xbf')
     crlf = b'\r\n' in raw
@@ -122,12 +120,6 @@ def main():
     payload = patched.replace('\n', '\r\n' if crlf else '\n').encode('utf-8')
     if bom:
         payload = b'\xef\xbb\xbf' + payload
-    # The 0.5.7 launcher depends on the bridge and SDK probe. Never copy
-    # a standalone launcher into an older installation.
-    for name in ['FACSUniversalWorldPlayer.cs', 'FACSClientSimBridge.cs', 'FACSWorldPlayLauncher.cs']:
-        target = facs / name
-        if not target.is_file() or target.read_text(encoding='utf-8-sig') != (base / 'Editor' / name).read_text(encoding='utf-8-sig'):
-            raise ValueError('Install the matching World Player package first. No files changed.')
     updates = {cyan: payload}
     updates = {p: b for p, b in updates.items() if p.read_bytes() != b}
     if not updates:

@@ -10,7 +10,7 @@ using UnityEngine.Events;
 using UnityEngine.SceneManagement;
 using Debug = UnityEngine.Debug;
 
-namespace FACS01.Utilities
+namespace FACS.WorldPlayer.Editor
 {
     // No compile-time SDK dependency, no SDK source edits or persistent setting edits.
     // The test override is scoped to the empty bootstrap scene in a FACS launch only.

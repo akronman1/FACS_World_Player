@@ -6,7 +6,7 @@ using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
-namespace FACS01.Utilities
+namespace FACS.WorldPlayer.Editor
 {
     // Local world launch extension for FACS Utilities 25.5.27.
     // Distributed under the package's original Open Software License 3.0.
@@ -22,14 +22,26 @@ namespace FACS01.Utilities
         private static bool queued;
         private const string SdkKey = "FACS.WorldPlay.SDK";
         private const string UnknownScene = "__FACS_PENDING_SCENE__";
-        private static bool BusyOldLoader() {
-            var t=FACSSdkProbe.Find("FACS01.Utilities.FACSLoadBundle");
-            var p=t?.GetProperty("HasPendingProcesses", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public);
-            return p!=null && (bool)p.GetValue(null);
+        // FACS internals are editor-only. Resolve them without changing the host assembly.
+        private const System.Reflection.BindingFlags HostFlags = System.Reflection.BindingFlags.Static |
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public;
+        private static readonly Type Loader = FACSSdkProbe.Find("FACS01.Utilities.FACSLoadBundle");
+        private static readonly Type LoaderData = FACSSdkProbe.Find("FACS01.Utilities.FACSLoadBundleData");
+        private static readonly System.Reflection.FieldInfo Pending = Loader?.GetField("ProcessingBundleEntries", HostFlags);
+        private static readonly System.Reflection.MethodInfo Save = LoaderData?.GetMethod("SaveData", HostFlags, null, Type.EmptyTypes, null);
+        private static readonly bool LegacyPlayer = FACSSdkProbe.Find("FACS01.Utilities.FACSWorldPlayLauncher") != null;
+
+        internal static string HostError() {
+            if (LegacyPlayer)
+                return "Replace the bundled World Player fork with upstream FACS Utilities before using this extension.";
+            if (Loader == null || LoaderData == null)
+                return "Install FACS Utilities 25.5.27 before opening World Player.";
+            if (Save == null || Pending == null || !typeof(System.Collections.ICollection).IsAssignableFrom(Pending.FieldType))
+                return "Incompatible FACS bundle loader. Use FACS Utilities 25.5.27.";
+            return null;
         }
-        private static void SaveOldLoader() {
-            var t=FACSSdkProbe.Find("FACS01.Utilities.FACSLoadBundleData");
-            t?.GetMethod("SaveData", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public)?.Invoke(null,null);
+        internal static bool LoaderBusy() {
+            return HostError() != null || !(Pending.GetValue(null) is System.Collections.ICollection entries) || entries.Count != 0;
         }
         private static AssetBundle bundle;
         private static AsyncOperation sceneOperation;
@@ -47,20 +59,9 @@ namespace FACS01.Utilities
                 EditorApplication.delayCall += StartPending;
         }
 
-        internal static async void Queue(string source, string scenePath)
-        {
-            if (IsQueued || EditorApplication.isPlayingOrWillChangePlaymode || BusyOldLoader()) return;
-            queued=true;
-            try {
-                var f=new FileInfo(source); long size=f.Length, ticks=f.LastWriteTimeUtc.Ticks;
-                var result=await FACSSdkProbe.Inspect(source); f.Refresh();
-                if(!f.Exists || f.Length!=size || f.LastWriteTimeUtc.Ticks!=ticks) throw new InvalidOperationException("Bundle changed during inspection");
-                queued=false; QueueChecked(source,scenePath,result);
-            } catch(Exception ex) { queued=false; Debug.LogError(Prefix+ex); }
-        }
         internal static void QueueChecked(string source, string scenePath, FACSSdkResult result)
         {
-            if (IsQueued || EditorApplication.isPlayingOrWillChangePlaymode || BusyOldLoader()) return;
+            if (IsQueued || EditorApplication.isPlayingOrWillChangePlaymode || LoaderBusy()) return;
             string reason=FACSSdkProbe.BlockReason(result, true);
             if(!string.IsNullOrEmpty(reason)) { Debug.LogError(Prefix+reason); return; }
             if (!File.Exists(source)) return;
@@ -74,7 +75,7 @@ namespace FACS01.Utilities
             try
             {
                 if (EditorApplication.isPlayingOrWillChangePlaymode ||
-                    EditorApplication.isCompiling || BusyOldLoader())
+                    EditorApplication.isCompiling || LoaderBusy())
                     return;
 
                 // A normal scene reload is required so Stop returns the editor's
@@ -107,7 +108,7 @@ namespace FACS01.Utilities
                 if (!File.Exists(source))
                     throw new FileNotFoundException("Bundle is no longer available", source);
 
-                SaveOldLoader();
+                Save.Invoke(null, null);
                 // The old FACS preloaded handle is released by its normal
                 // ExitingEditMode handler. Preserve only paths across domain reload.
                 SessionState.SetString(PathKey, source);

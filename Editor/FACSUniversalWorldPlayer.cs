@@ -11,7 +11,7 @@ using UnityEngine;
 using UnityEngine.SceneManagement;
 using Debug = UnityEngine.Debug;
 
-namespace FACS01.Utilities
+namespace FACS.WorldPlayer.Editor
 {
     // One UI; classification is independent of the Unity version and never loads a bundle in Edit Mode.
     [Serializable] internal sealed class FACSSdkEvidence { public string sdk, reason, script, node; public int count; }
@@ -28,6 +28,8 @@ namespace FACS01.Utilities
         }
         internal static string Root => Path.GetFullPath(Path.Combine(Application.dataPath,".."));
         internal static string BlockReason(FACSSdkResult result, bool freshSettings = false) {
+            string hostError = FACSWorldPlayLauncher.HostError();
+            if (hostError != null) return hostError;
             if (result == null) return "Inspecting bundle metadata";
             if (result.sdk != "SDK2" && result.sdk != "SDK3") return "World SDK unresolved or conflicting";
             if (result.platform != "WINDOWS") return "Only Windows bundles are supported";
@@ -44,7 +46,7 @@ namespace FACS01.Utilities
         }
         internal static async Task<FACSSdkResult> Inspect(string path) {
             var package = UnityEditor.PackageManager.PackageInfo.FindForAssembly(typeof(FACSSdkProbe).Assembly);
-            string packageRoot = package?.resolvedPath ?? Path.Combine(Root, "Packages", "com.facs01.utilities");
+            string packageRoot = package?.resolvedPath ?? Path.Combine(Root, "Packages", "com.akronman1.facs-world-player");
             string script = Path.Combine(packageRoot, "Tools~", "WorldPlayer", "sdk_probe.py");
             // File paths on Windows cannot contain a quote; no shell is used.
             if (!File.Exists(script) || !File.Exists(path)) throw new FileNotFoundException("Bundle or sdk_probe.py missing");
@@ -194,6 +196,11 @@ namespace FACS01.Utilities
         private void OnInspectorUpdate() { Repaint(); }
         private void OnGUI() {
             EditorGUILayout.LabelField("FACS World Player — 0.5.7 preview", EditorStyles.boldLabel);
+            string hostError = FACSWorldPlayLauncher.HostError();
+            if (hostError != null) {
+                EditorGUILayout.HelpBox(hostError, MessageType.Warning);
+                return;
+            }
             using (new EditorGUI.DisabledScope(inspecting || EditorApplication.isPlayingOrWillChangePlaymode || FACSWorldPlayLauncher.IsQueued)) {
                 if (GUILayout.Button("Select world (.vrcw)")) Choose();
             }
@@ -201,8 +208,8 @@ namespace FACS01.Utilities
             EditorGUILayout.LabelField("World SDK",result?.sdk ?? (inspecting?"Inspecting...":"—"));
             EditorGUILayout.LabelField("Project SDK",FACSSdkProbe.ProjectSdk);
             EditorGUILayout.LabelField("Emulator",FACSSdkProbe.ProjectSdk=="SDK2"?"CyanEmu":FACSSdkProbe.ProjectSdk=="SDK3"?"ClientSim":"None");
-            string block=FACSSdkProbe.BlockReason(result);
-            EditorGUILayout.HelpBox(string.IsNullOrEmpty(block)?"SDK match; runtime is experimental on SDK3.":(result==null && !inspecting ? status : block),string.IsNullOrEmpty(block)?MessageType.Info:MessageType.Warning);
+            string block=FACSWorldPlayLauncher.LoaderBusy() ? "Wait for FACS to finish loading bundles." : FACSSdkProbe.BlockReason(result);
+            EditorGUILayout.HelpBox(string.IsNullOrEmpty(block)?"SDK match; runtime is experimental on SDK3.":(result==null && !inspecting && !FACSWorldPlayLauncher.LoaderBusy() ? status : block),string.IsNullOrEmpty(block)?MessageType.Info:MessageType.Warning);
             if (FACSSdkProbe.ProjectSdk == "SDK3") {
                 var setup = FACSClientSimProjectPreflight.Check();
                 EditorGUILayout.LabelField("VRChat layers", setup.Error != null ? "Unknown" : setup.Layers ? "Ready" : "Setup required");
