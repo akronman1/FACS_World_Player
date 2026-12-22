@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Apply FACS World Play v0.2 to a local Unity project (Unity closed)."""
+"""Apply the CyanEmu 0.3.10 bridge to a local Unity project (Unity closed)."""
 from pathlib import Path
 import argparse
 import datetime
@@ -122,20 +122,13 @@ def main():
     payload = patched.replace('\n', '\r\n' if crlf else '\n').encode('utf-8')
     if bom:
         payload = b'\xef\xbb\xbf' + payload
-    updates = {cyan: payload}
-    for name in ['FACSLoadBundle.cs', 'FACSLoadBundleData.cs', 'FACSWorldPlayLauncher.cs']:
-        updates[facs / name] = (base / 'Editor' / name).read_bytes()
-    # Avoid replacing unrelated FACS customizations. For the two unchanged UI/data
-    # files require exact v0.1 content modulo BOM and newline normalization.
-    for name in ['FACSLoadBundle.cs', 'FACSLoadBundleData.cs']:
+    # The 0.5.7 launcher depends on the bridge and SDK probe. Never copy
+    # a standalone launcher into an older installation.
+    for name in ['FACSUniversalWorldPlayer.cs', 'FACSClientSimBridge.cs', 'FACSWorldPlayLauncher.cs']:
         target = facs / name
-        if not target.is_file() or target.read_text(encoding='utf-8-sig') != updates[target].decode('utf-8-sig').replace('\r\n','\n'):
-            raise ValueError('Expected FACS v0.1 file differs: ' + str(target) + '. No files changed.')
-    launcher = facs / 'FACSWorldPlayLauncher.cs'
-    if not launcher.is_file() or 'FACS.WorldPlay.PendingBundle' not in launcher.read_text(encoding='utf-8-sig'):
-        raise ValueError('Expected FACS World Play v0.1 launcher missing. No files changed.')
-    # The other two FACS files are already identical; do not rewrite them.
-    updates = {cyan: payload, launcher: updates[launcher]}
+        if not target.is_file() or target.read_text(encoding='utf-8-sig') != (base / 'Editor' / name).read_text(encoding='utf-8-sig'):
+            raise ValueError('Install the matching World Player package first. No files changed.')
+    updates = {cyan: payload}
     updates = {p: b for p, b in updates.items() if p.read_bytes() != b}
     if not updates:
         print('Already patched. No files changed.')
@@ -159,7 +152,7 @@ def main():
         for p in updates:
             shutil.copy2(backup / p.relative_to(root), p)
         raise
-    print('Installed v0.2. Backup: ' + str(backup))
+    print('Installed CyanEmu bridge. Backup: ' + str(backup))
     for p in updates:
         print(hashlib.sha256(p.read_bytes()).hexdigest() + '  ' + str(p.relative_to(root)))
     print('Open Unity with normal Domain Reload and Scene Reload enabled.')

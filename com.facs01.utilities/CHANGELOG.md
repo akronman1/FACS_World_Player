@@ -1,5 +1,11 @@
 # Changelog
 
+## World Player 0.5.7 preview — ClientSim hotfix
+
+- Add Windows world metadata checks and separate SDK2 and SDK3 launch paths.
+- Check ClientSim project settings and back them up before user-approved changes.
+- Defer player Udon registration during ClientSim startup to avoid duplicate initialization after the empty scene loads.
+
 ## Legacy World Player v0.2 — 2026-12-09
 
 - Add Play World for local scene AssetBundles selected in Edit Mode.

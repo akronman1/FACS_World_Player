@@ -20,6 +20,17 @@ namespace FACS01.Utilities
         private const string TargetKey = "FACS.WorldPlay.TargetScene";
         private const string ReadyKey = "FACS.WorldPlay.Ready";
         private static bool queued;
+        private const string SdkKey = "FACS.WorldPlay.SDK";
+        private const string UnknownScene = "__FACS_PENDING_SCENE__";
+        private static bool BusyOldLoader() {
+            var t=FACSSdkProbe.Find("FACS01.Utilities.FACSLoadBundle");
+            var p=t?.GetProperty("HasPendingProcesses", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public);
+            return p!=null && (bool)p.GetValue(null);
+        }
+        private static void SaveOldLoader() {
+            var t=FACSSdkProbe.Find("FACS01.Utilities.FACSLoadBundleData");
+            t?.GetMethod("SaveData", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public)?.Invoke(null,null);
+        }
         private static AssetBundle bundle;
         private static AsyncOperation sceneOperation;
         private static string requestedScene;
@@ -36,31 +47,34 @@ namespace FACS01.Utilities
                 EditorApplication.delayCall += StartPending;
         }
 
-        internal static void Queue(string source, string scenePath)
+        internal static async void Queue(string source, string scenePath)
         {
-            if (IsQueued || EditorApplication.isPlayingOrWillChangePlaymode ||
-                FACSLoadBundle.HasPendingProcesses)
-                return;
-
-            if (string.IsNullOrWhiteSpace(source) || !File.Exists(source) ||
-                string.IsNullOrWhiteSpace(scenePath))
-            {
-                Debug.LogError(Prefix + "A local scene bundle and valid scene path are required.");
-                return;
-            }
-
-            string fullPath = Path.GetFullPath(source);
-            queued = true;
-            // Do not change Play Mode from inside an IMGUI layout event.
-            EditorApplication.delayCall += () => RequestPlay(fullPath, scenePath);
+            if (IsQueued || EditorApplication.isPlayingOrWillChangePlaymode || BusyOldLoader()) return;
+            queued=true;
+            try {
+                var f=new FileInfo(source); long size=f.Length, ticks=f.LastWriteTimeUtc.Ticks;
+                var result=await FACSSdkProbe.Inspect(source); f.Refresh();
+                if(!f.Exists || f.Length!=size || f.LastWriteTimeUtc.Ticks!=ticks) throw new InvalidOperationException("Bundle changed during inspection");
+                queued=false; QueueChecked(source,scenePath,result);
+            } catch(Exception ex) { queued=false; Debug.LogError(Prefix+ex); }
+        }
+        internal static void QueueChecked(string source, string scenePath, FACSSdkResult result)
+        {
+            if (IsQueued || EditorApplication.isPlayingOrWillChangePlaymode || BusyOldLoader()) return;
+            string reason=FACSSdkProbe.BlockReason(result, true);
+            if(!string.IsNullOrEmpty(reason)) { Debug.LogError(Prefix+reason); return; }
+            if (!File.Exists(source)) return;
+            string fullPath=Path.GetFullPath(source);
+            queued=true;
+            EditorApplication.delayCall += () => RequestPlay(fullPath, scenePath, result.sdk);
         }
 
-        private static void RequestPlay(string source, string scenePath)
+        private static void RequestPlay(string source, string scenePath, string sdk)
         {
             try
             {
                 if (EditorApplication.isPlayingOrWillChangePlaymode ||
-                    EditorApplication.isCompiling || FACSLoadBundle.HasPendingProcesses)
+                    EditorApplication.isCompiling || BusyOldLoader())
                     return;
 
                 // A normal scene reload is required so Stop returns the editor's
@@ -74,18 +88,32 @@ namespace FACS01.Utilities
                     return;
                 }
 
+                if (sdk=="SDK3") {
+                    string settingsBlock = FACSClientSimProjectPreflight.BlockReason(true);
+                    if (!string.IsNullOrEmpty(settingsBlock)) {
+                        Debug.LogWarning(Prefix + settingsBlock);
+                        EditorUtility.DisplayDialog("FACS World Play", settingsBlock + "\nOpen World Player and apply/recheck VRChat project settings before starting.", "OK");
+                        return;
+                    }
+                    var descriptor=FACSSdkProbe.Find("VRC.SDK3.Components.VRCSceneDescriptor");
+                    var udon=FACSSdkProbe.Find("VRC.Udon.UdonBehaviour");
+                    if (SceneManager.sceneCount!=1 || UnityEngine.Object.FindObjectsOfType(descriptor,true).Length>0 || UnityEngine.Object.FindObjectsOfType(udon,true).Length>0) {
+                        EditorUtility.DisplayDialog("FACS World Play", "SDK3 preview requires one empty bootstrap scene without a world descriptor or Udon. Open a new empty scene first.", "OK"); return;
+                    }
+                }
                 if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo())
                     return;
 
                 if (!File.Exists(source))
                     throw new FileNotFoundException("Bundle is no longer available", source);
 
-                FACSLoadBundleData.SaveData();
+                SaveOldLoader();
                 // The old FACS preloaded handle is released by its normal
                 // ExitingEditMode handler. Preserve only paths across domain reload.
                 SessionState.SetString(PathKey, source);
                 SessionState.SetString(SceneKey, scenePath);
-                SessionState.SetString(TargetKey, scenePath);
+                SessionState.SetString(TargetKey, string.IsNullOrEmpty(scenePath)?UnknownScene:scenePath);
+                SessionState.SetString(SdkKey,sdk);
                 SessionState.SetBool(ReadyKey, false);
                 Debug.Log(Prefix + "Queued " + source + " :: " + scenePath);
                 EditorApplication.EnterPlaymode();
@@ -141,11 +169,18 @@ namespace FACS01.Utilities
                 bundle = AssetBundle.LoadFromFile(source);
                 if (!bundle)
                     throw new InvalidOperationException("AssetBundle.LoadFromFile returned null. Check the original FACS bundle was unloaded and the build platform matches.");
-                if (!bundle.isStreamedSceneAssetBundle ||
-                    Array.IndexOf(bundle.GetAllScenePaths(), scenePath) < 0)
+                if (!bundle.isStreamedSceneAssetBundle) throw new InvalidOperationException("Not a streamed scene bundle");
+                var scenes=bundle.GetAllScenePaths();
+                if (string.IsNullOrEmpty(scenePath)) {
+                    if(scenes.Length!=1) throw new InvalidOperationException("Bundle must contain exactly one scene for path-only launch. Found "+scenes.Length);
+                    scenePath=scenes[0];
+                }
+                if (Array.IndexOf(scenes, scenePath) < 0)
                     throw new InvalidOperationException("The selected scene is not in this bundle: " + scenePath);
 
                 requestedScene = scenePath;
+                SessionState.SetString(TargetKey,scenePath);
+                if (SessionState.GetString(SdkKey, "") == "SDK3") FACSClientSimBridge.PrepareTarget();
                 sceneOperation = SceneManager.LoadSceneAsync(scenePath, LoadSceneMode.Single);
                 if (sceneOperation == null)
                     throw new InvalidOperationException("LoadSceneAsync returned null: " + scenePath);
@@ -176,13 +211,14 @@ namespace FACS01.Utilities
                             "world=" + scene.path + " (" + scene.handle + ") active=" +
                             active.path + " (" + active.handle + ")");
                 }
-#if VRC_SDK_VRCSDK2 || VRC_SDK_VRCSDK3
-                // Match original FACS scene behavior; no upload/Blueprint linkage.
-                foreach (GameObject root in scene.GetRootGameObjects())
-                    foreach (var pipeline in root.GetComponentsInChildren<VRC.Core.PipelineManager>(true))
-                        UnityEngine.Object.DestroyImmediate(pipeline, true);
-#endif
+                var pipelineType=FACSSdkProbe.Find("VRC.Core.PipelineManager");
+                if(pipelineType!=null) foreach (GameObject root in scene.GetRootGameObjects())
+                    foreach (var pipeline in root.GetComponentsInChildren(pipelineType,true))
+                        UnityEngine.Object.DestroyImmediate(pipeline);
+
                 // Signal the exact loaded world, not the bootstrap scene, to the simulator.
+                if (SessionState.GetString(SdkKey, "")=="SDK3" && !SessionState.GetBool("FACS.WorldPlay.ClientSimStarted",false))
+                    throw new InvalidOperationException("ClientSim adapter did not initialize before Udon. See Editor.log");
                 SessionState.SetString(TargetKey, scene.path);
                 SessionState.SetBool(ReadyKey, true);
                 Debug.Log(Prefix + "READY: " + scene.path +
@@ -197,6 +233,7 @@ namespace FACS01.Utilities
         private static void Fail(Exception ex)
         {
             Debug.LogError(Prefix + ex);
+            FACSClientSimBridge.Cleanup();
             ClearPending();
             ClearHandshake();
             EditorApplication.update -= PollScene;
@@ -215,6 +252,8 @@ namespace FACS01.Utilities
         {
             SessionState.EraseString(TargetKey);
             SessionState.EraseBool(ReadyKey);
+            SessionState.EraseString(SdkKey);
+            SessionState.EraseBool("FACS.WorldPlay.ClientSimStarted");
         }
 
         private static void BeforeAssemblyReload()
