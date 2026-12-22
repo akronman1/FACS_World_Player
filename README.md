@@ -8,10 +8,9 @@ Play local Windows scene bundles in Unity 2022.3. World Player inspects the bund
 
 1. Close Unity and back up your project. Use a separate project with either SDK3 Worlds and ClientSim or SDK2 and CyanEmu 0.3.10. Keep domain and scene reload enabled.
 2. Install Python 3 with the Windows `py` launcher. Run `py -m pip install lz4 UnityPy`.
-3. Copy `com.facs01.utilities` into `Packages/` as the only FACS installation. Back up any local package changes before replacing an older version.
-4. Copy `FACS_ShaderDecompiler` next to `Assets` and `Packages`. This historical path contains only the metadata reader and SDK probe. If you already have a different reader there, use a separate project.
-5. For SDK3, enable ClientSim. For SDK2 only, run `py tools/apply_patch.py "C:\Unity\MyProject" --check` from this repository, then repeat without `--check` to apply the CyanEmu bridge.
-6. Open an empty scene and choose **FACS Utils → Asset Bundle → World Player**. Select a trusted local world. Review the SDK layer and collision settings before applying any proposed changes. Stop Play Mode to return to the bootstrap scene.
+3. Copy `com.facs01.utilities` into `Packages/` as the only FACS installation. Keep the included `Tools~/WorldPlayer` folder inside the package so World Player can check the bundle before launch. Back up any local package changes before replacing an older version.
+4. For SDK3, enable ClientSim. For SDK2 only, run `py tools/apply_patch.py "C:\Unity\MyProject" --check` from this repository, then repeat without `--check` to apply the CyanEmu bridge.
+5. Open an empty scene and choose **FACS Utils → Asset Bundle → World Player**. Select a trusted local world. Review the SDK layer and collision settings before applying any proposed changes. Stop Play Mode to return to the bootstrap scene.
 
 The ClientSim fix defers early registration of player objects while ClientSim starts. It restores the previous Udon manager state even if startup fails. The reported SDK3 startup problem was confirmed resolved by the reporter. Other worlds can still have missing scripts or network references. Local simulation cannot reconstruct missing bindings or reproduce live multiplayer.
 
@@ -42,7 +41,7 @@ Tools to help you edit and repair Unity/VRChat projects. This package doesn't re
 
 For a list of available tools, and a couple of guides, check out the [Wiki](https://github.com/FACS01-01/FACS_Utilities/wiki)!
 
-## Installation
+## Original FACS Utilities installation (upstream only)
 
 Get latest or past Unity Packages from [Releases](https://github.com/FACS01-01/FACS_Utilities/releases).
 

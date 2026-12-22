@@ -43,10 +43,12 @@ namespace FACS01.Utilities
             return "";
         }
         internal static async Task<FACSSdkResult> Inspect(string path) {
-            string script=Path.Combine(Root,"FACS_ShaderDecompiler/sdk_probe.py");
+            var package = UnityEditor.PackageManager.PackageInfo.FindForAssembly(typeof(FACSSdkProbe).Assembly);
+            string packageRoot = package?.resolvedPath ?? Path.Combine(Root, "Packages", "com.facs01.utilities");
+            string script = Path.Combine(packageRoot, "Tools~", "WorldPlayer", "sdk_probe.py");
             // File paths on Windows cannot contain a quote; no shell is used.
             if (!File.Exists(script) || !File.Exists(path)) throw new FileNotFoundException("Bundle or sdk_probe.py missing");
-            var info=new ProcessStartInfo("py", "\""+script+"\" \""+Path.GetFullPath(path)+"\"") { UseShellExecute=false, CreateNoWindow=true, RedirectStandardOutput=true, RedirectStandardError=true };
+            var info=new ProcessStartInfo("py", "-B \""+script+"\" \""+Path.GetFullPath(path)+"\"") { UseShellExecute=false, CreateNoWindow=true, RedirectStandardOutput=true, RedirectStandardError=true };
             info.EnvironmentVariables["PYTHONIOENCODING"]="utf-8";
             info.StandardOutputEncoding=System.Text.Encoding.UTF8; info.StandardErrorEncoding=System.Text.Encoding.UTF8;
             using(var p=Process.Start(info)) {
