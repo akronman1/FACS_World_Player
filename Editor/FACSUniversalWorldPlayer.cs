@@ -201,7 +201,7 @@ namespace FACS.WorldPlayer.Editor
             }
         }
         private void DrawPlayer() {
-            EditorGUILayout.LabelField("FACS World Player — 0.5.7 preview 2", EditorStyles.boldLabel);
+            EditorGUILayout.LabelField("FACS World Player — 0.5.7 preview 3", EditorStyles.boldLabel);
             string hostError = FACSWorldPlayLauncher.HostError();
             if (hostError != null) {
                 EditorGUILayout.HelpBox(hostError, MessageType.Warning);

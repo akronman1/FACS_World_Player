@@ -13,7 +13,7 @@ Install FACS Utilities separately. The extension adds its own window and leaves 
 
 ### Moving from the bundled version
 
-Back up your project and close Unity. If you have the [previous combined package](https://github.com/akronman1/FACS_World_Player/tree/b4210215f90454b0c128de7cff92de91cfe44fb6), replace it with a clean upstream installation of FACS Utilities. Keep your backup outside the project. If you added the old World Player scripts manually, restore the original FACS package first. Never install both players together. They share the same menu path and script GUIDs.
+Back up your project and close Unity. If you have the [previous combined package](https://github.com/akronman1/FACS_World_Player/tree/b4210215f90454b0c128de7cff92de91cfe44fb6), replace it with a clean upstream installation of FACS Utilities. Keep your backup outside the project. If you added the old World Player scripts manually, restore the original FACS package first. Never install both players together. They register the same menu item. If the Unity Console lists World Player scripts inside the FACS Utilities package, replace that package with the clean upstream FACS Utilities release before launching worlds.
 
 ## Install the extension
 

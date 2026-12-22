@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.7-preview.3
+
+- Assign extension-owned GUIDs to the three editor scripts inherited from the combined distribution.
+
 ## 0.5.7-preview.2
 
 - Inspect UnityFS metadata in a managed background task with cancellation and a two-minute timeout.
