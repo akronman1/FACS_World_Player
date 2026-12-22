@@ -1,6 +1,6 @@
 #if UNITY_EDITOR
 using System;
-using System.Diagnostics;
+using System.Threading;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -14,7 +14,7 @@ using Debug = UnityEngine.Debug;
 namespace FACS.WorldPlayer.Editor
 {
     // One UI; classification is independent of the Unity version and never loads a bundle in Edit Mode.
-    [Serializable] internal sealed class FACSSdkEvidence { public string sdk, reason, script, node; public int count; }
+    [Serializable] internal sealed class FACSSdkEvidence { public string sdk, reason, node; public int count; }
     [Serializable] internal sealed class FACSSdkResult { public string sdk, platform; public FACSSdkEvidence[] evidence; public string[] errors; }
     internal static class FACSSdkProbe
     {
@@ -31,39 +31,15 @@ namespace FACS.WorldPlayer.Editor
             string hostError = FACSWorldPlayLauncher.HostError();
             if (hostError != null) return hostError;
             if (result == null) return "Inspecting bundle metadata";
-            if (result.sdk != "SDK2" && result.sdk != "SDK3") return "World SDK unresolved or conflicting";
+            if (result.sdk == "MIXED") return "Both SDK2 and SDK3 components were found. Playback is blocked.";
+            if (result.sdk != "SDK2" && result.sdk != "SDK3") return "World SDK could not be determined from the serialized components. Playback is blocked.";
             if (result.platform != "WINDOWS") return "Only Windows bundles are supported";
-            if (result.sdk != ProjectSdk) return "World SDK and project SDK differ";
-            if (result.sdk == "SDK2") {
-                string cyan = Path.Combine(Application.dataPath,"CyanEmu/Scripts/CyanEmuMain.cs");
-                if (Find("VRCPrefabs.CyanEmu.CyanEmuMain") == null || !File.Exists(cyan) || !File.ReadAllText(cyan).Contains("FACS.WorldPlay.Ready"))
-                    return "Patched CyanEmu 0.3.10 required (World Play v0.2)";
-            } else {
-                string bridge = FACSClientSimBridge.BlockReason();
-                return string.IsNullOrEmpty(bridge) ? FACSClientSimProjectPreflight.BlockReason(freshSettings) : bridge;
-            }
-            return "";
-        }
-        internal static async Task<FACSSdkResult> Inspect(string path) {
-            var package = UnityEditor.PackageManager.PackageInfo.FindForAssembly(typeof(FACSSdkProbe).Assembly);
-            string packageRoot = package?.resolvedPath ?? Path.Combine(Root, "Packages", "com.akronman1.facs-world-player");
-            string script = Path.Combine(packageRoot, "Tools~", "WorldPlayer", "sdk_probe.py");
-            // File paths on Windows cannot contain a quote; no shell is used.
-            if (!File.Exists(script) || !File.Exists(path)) throw new FileNotFoundException("Bundle or sdk_probe.py missing");
-            var info=new ProcessStartInfo("py", "-B \""+script+"\" \""+Path.GetFullPath(path)+"\"") { UseShellExecute=false, CreateNoWindow=true, RedirectStandardOutput=true, RedirectStandardError=true };
-            info.EnvironmentVariables["PYTHONIOENCODING"]="utf-8";
-            info.StandardOutputEncoding=System.Text.Encoding.UTF8; info.StandardErrorEncoding=System.Text.Encoding.UTF8;
-            using(var p=Process.Start(info)) {
-                var output=p.StandardOutput.ReadToEndAsync(); var err=p.StandardError.ReadToEndAsync();
-                // Bound waiting; cancel the child on timeout. No Unity calls from worker thread.
-                var exited=Task.Run(()=>p.WaitForExit(120000));
-                if (!await exited) { try { p.Kill(); } catch {} throw new TimeoutException("Metadata probe timed out"); }
-                string json=await output; string diagnostic=await err;
-                if (!string.IsNullOrWhiteSpace(diagnostic)) Debug.Log("[FACS SDK probe] "+diagnostic.Trim());
-                var parsed=JsonUtility.FromJson<FACSSdkResult>(json);
-                if (parsed==null || string.IsNullOrEmpty(parsed.sdk)) throw new InvalidDataException("Invalid SDK probe result");
-                return parsed;
-            }
+            if (result.sdk != ProjectSdk)
+                return result.sdk == "SDK2" ? "This SDK2 world requires a separate SDK2 project with CyanEmu 0.3.10. Play is blocked." :
+                    "This SDK3 world requires an SDK3 Worlds project with ClientSim.";
+            if (result.sdk == "SDK2") return CyanEmuBridgeInstaller.Check(freshSettings);
+            string bridge = FACSClientSimBridge.BlockReason();
+            return string.IsNullOrEmpty(bridge) ? FACSClientSimProjectPreflight.BlockReason(freshSettings) : bridge;
         }
     }
 
@@ -174,43 +150,91 @@ namespace FACS.WorldPlayer.Editor
 
     internal sealed class FACSUniversalWorldPlayer : EditorWindow
     {
-        private string path="", status="Select a local world (.vrcw)";
-        private FACSSdkResult result;
-        private bool inspecting;
-        private long size, stamp;
+        [SerializeField] private string path = "";
+        [SerializeField] private FACSSdkResult result;
+        [SerializeField] private long size, stamp;
+        private string status = "Select a local world (.vrcw)";
+        private CancellationTokenSource scan;
+        private bool inspecting => scan != null;
+        private Vector2 scroll;
+
         [MenuItem("FACS Utils/Asset Bundle/World Player", false, 1100)]
-        private static void Open()=>GetWindow<FACSUniversalWorldPlayer>("World Player");
-        private async void Choose() {
-            string selected=EditorUtility.OpenFilePanel("Local VRChat world", "", "vrcw");
+        private static void Open() => GetWindow<FACSUniversalWorldPlayer>("World Player");
+
+        private async void Choose()
+        {
+            string selected = EditorUtility.OpenFilePanel("Local VRChat world", "", "vrcw");
             if (string.IsNullOrEmpty(selected)) return;
-            path=selected; result=null; inspecting=true; status="Reading serialized metadata..."; Repaint();
+            path = selected;
+            result = null;
+            status = "Reading world metadata...";
+            var job = scan = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+            Repaint();
             try {
-                var f=new FileInfo(path); size=f.Length; stamp=f.LastWriteTimeUtc.Ticks;
-                result=await FACSSdkProbe.Inspect(path);
-                status=FACSSdkProbe.BlockReason(result);
-                if (string.IsNullOrEmpty(status)) status="Compatible SDK; local runtime test";
-            } catch(Exception e) { status=e.Message; }
-            finally { inspecting=false; if (this) Repaint(); }
+                var f = new FileInfo(selected);
+                size = f.Length;
+                stamp = f.LastWriteTimeUtc.Ticks;
+                var token = job.Token;
+                var found = await Task.Run(() => WorldMetadata.Inspect(selected, token), token);
+                token.ThrowIfCancellationRequested();
+                if (scan == job && this) result = found;
+            } catch (OperationCanceledException) {
+                status = "Inspection cancelled or timed out.";
+            } catch (Exception e) {
+                status = e.GetBaseException().Message;
+            } finally {
+                if (scan == job) scan = null;
+                job.Dispose();
+                if (this) Repaint();
+            }
         }
-        private void OnFocus() { FACSClientSimProjectPreflight.Invalidate(); }
+        private void OnEnable() {
+            if (string.IsNullOrEmpty(path) || string.IsNullOrEmpty(result?.sdk)) result = null;
+        }
+        private void OnDisable() { scan?.Cancel(); }
+        private void OnFocus() { FACSClientSimProjectPreflight.Invalidate(); CyanEmuBridgeInstaller.Invalidate(); }
         private void OnInspectorUpdate() { Repaint(); }
         private void OnGUI() {
-            EditorGUILayout.LabelField("FACS World Player — 0.5.7 preview", EditorStyles.boldLabel);
+            using (var view = new EditorGUILayout.ScrollViewScope(scroll)) {
+                scroll = view.scrollPosition;
+                DrawPlayer();
+            }
+        }
+        private void DrawPlayer() {
+            EditorGUILayout.LabelField("FACS World Player — 0.5.7 preview 2", EditorStyles.boldLabel);
             string hostError = FACSWorldPlayLauncher.HostError();
             if (hostError != null) {
                 EditorGUILayout.HelpBox(hostError, MessageType.Warning);
                 return;
             }
-            using (new EditorGUI.DisabledScope(inspecting || EditorApplication.isPlayingOrWillChangePlaymode || FACSWorldPlayLauncher.IsQueued)) {
-                if (GUILayout.Button("Select world (.vrcw)")) Choose();
+            bool busy = EditorApplication.isPlayingOrWillChangePlaymode || EditorApplication.isCompiling ||
+                EditorApplication.isUpdating || FACSWorldPlayLauncher.IsQueued;
+            using (new EditorGUI.DisabledScope(busy)) {
+                if (inspecting) {
+                    if (GUILayout.Button("Cancel inspection")) scan.Cancel();
+                } else if (GUILayout.Button("Select world (.vrcw)")) Choose();
             }
             EditorGUILayout.SelectableLabel(path, GUILayout.Height(18));
-            EditorGUILayout.LabelField("World SDK",result?.sdk ?? (inspecting?"Inspecting...":"—"));
-            EditorGUILayout.LabelField("Project SDK",FACSSdkProbe.ProjectSdk);
-            EditorGUILayout.LabelField("Emulator",FACSSdkProbe.ProjectSdk=="SDK2"?"CyanEmu":FACSSdkProbe.ProjectSdk=="SDK3"?"ClientSim":"None");
-            string block=FACSWorldPlayLauncher.LoaderBusy() ? "Wait for FACS to finish loading bundles." : FACSSdkProbe.BlockReason(result);
-            EditorGUILayout.HelpBox(string.IsNullOrEmpty(block)?"SDK match; runtime is experimental on SDK3.":(result==null && !inspecting && !FACSWorldPlayLauncher.LoaderBusy() ? status : block),string.IsNullOrEmpty(block)?MessageType.Info:MessageType.Warning);
-            if (FACSSdkProbe.ProjectSdk == "SDK3") {
+            string project = FACSSdkProbe.ProjectSdk;
+            string sdk = result?.sdk;
+            EditorGUILayout.LabelField("World SDK", sdk ?? (inspecting ? "Inspecting..." : "—"));
+            EditorGUILayout.LabelField("Project SDK", project);
+            if (sdk == "SDK2" || sdk == "SDK3")
+                EditorGUILayout.LabelField("Required emulator", sdk == "SDK2" ? "CyanEmu 0.3.10" : "ClientSim");
+            string block = result == null ? status : FACSWorldPlayLauncher.LoaderBusy() ?
+                "Wait for FACS to finish loading bundles." : FACSSdkProbe.BlockReason(result);
+            bool ready = result != null && string.IsNullOrEmpty(block);
+            EditorGUILayout.HelpBox(ready ? "Ready for local playback." : block,
+                ready || result == null ? MessageType.Info : MessageType.Warning);
+            if (sdk == "SDK2" && project == "SDK2" && block == CyanEmuBridgeInstaller.NeedsPatch) {
+                using (new EditorGUI.DisabledScope(busy)) {
+                    if (GUILayout.Button("Apply CyanEmu bridge")) {
+                        CyanEmuBridgeInstaller.Apply();
+                        GUIUtility.ExitGUI();
+                    }
+                }
+            }
+            if (sdk == "SDK3" && project == "SDK3" && result.platform == "WINDOWS") {
                 var setup = FACSClientSimProjectPreflight.Check();
                 EditorGUILayout.LabelField("VRChat layers", setup.Error != null ? "Unknown" : setup.Layers ? "Ready" : "Setup required");
                 EditorGUILayout.LabelField("Collision matrix", setup.Error != null ? "Unknown" : !setup.Layers ? "Setup layers first" : setup.Collision ? "Ready" : "Setup required");
@@ -224,7 +248,7 @@ namespace FACS.WorldPlayer.Editor
             }
             if(result?.errors!=null) foreach(string e in result.errors) EditorGUILayout.LabelField(e, EditorStyles.wordWrappedLabel);
             if(result?.evidence!=null) foreach(var e in result.evidence) EditorGUILayout.LabelField(e.reason+" ×"+e.count);
-            using(new EditorGUI.DisabledScope(inspecting || !string.IsNullOrEmpty(block) || FACSWorldPlayLauncher.IsQueued || EditorApplication.isPlayingOrWillChangePlaymode)) {
+            using(new EditorGUI.DisabledScope(busy || inspecting || !ready)) {
                 if(GUILayout.Button("Play World",GUILayout.Height(32))) {
                     var f=new FileInfo(path);
                     if(!f.Exists || f.Length!=size || f.LastWriteTimeUtc.Ticks!=stamp) {result=null;status="File changed; select it again";return;}

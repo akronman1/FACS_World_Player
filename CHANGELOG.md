@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.7-preview.2
+
+- Inspect UnityFS metadata in a managed background task with cancellation and a two-minute timeout.
+- Remove the external interpreter, command-line patcher and codec dependencies.
+- Keep one window for SDK2 and SDK3. Block SDK2 playback without CyanEmu and offer the bridge installer for compatible unpatched sources.
+- Back up CyanEmu before patching and wait for assembly reload. Keep the existing SDK3 ClientSim startup fix.
+
 ## 0.5.7-preview.1
 
 - Package World Player as an Editor extension for an existing FACS Utilities installation.

@@ -7,8 +7,8 @@ Install FACS Utilities separately. The extension adds its own window and leaves 
 ## Before installing
 
 - Use a separate Windows project with Unity 2022.3 and FACS Utilities 25.5.27. The extension checks the FACS bundle loader at runtime. Other versions may have different internals.
-- Choose one SDK per project. For SDK3 Worlds, enable ClientSim. For SDK2, use CyanEmu 0.3.10 and the bridge below.
-- Install Python 3 with the Windows `py` launcher and run `py -m pip install lz4 UnityPy`. The included reader checks world metadata before Play Mode.
+- Choose one SDK per project. For SDK3 Worlds, enable ClientSim. For SDK2, install [CyanEmu 0.3.10](https://github.com/CyanLaser/CyanEmu/releases) in `Assets/CyanEmu`.
+- Metadata inspection and setup run in C# inside Unity. No external interpreter, command-line tools or codec packages are required.
 - Keep Reload Domain and Reload Scene enabled. Use only trusted local bundles you have permission to run.
 
 ### Moving from the bundled version
@@ -19,29 +19,23 @@ Back up your project and close Unity. If you have the [previous combined package
 
 1. Install [FACS Utilities](https://github.com/FACS01-01/FACS_Utilities/releases) if needed. Skip this step if the original package is already installed.
 2. In Unity, open **Window → Package Manager → + → Add package from git URL** and enter `https://github.com/akronman1/FACS_World_Player.git`. Alternatively, download the source ZIP and extract the directory containing `package.json` into `Packages/com.akronman1.facs-world-player`. Choose one method.
-3. For SDK3, proceed directly to the player. For SDK2, follow the next section first.
-
-### SDK2 only
-
-Close Unity. From a downloaded copy of this repository, run the following commands with your own project path. The first command checks the CyanEmu source. The second backs it up under `FACS_WorldPlay_Backups` and patches only `Assets/CyanEmu/Scripts/CyanEmuMain.cs`.
-
-```powershell
-py Tools~/apply_patch.py "C:\Unity\MyProject" --check
-py Tools~/apply_patch.py "C:\Unity\MyProject"
-```
 
 ## Play a world
 
 1. Open an empty scene and wait for any active FACS bundle operations to finish.
 2. Choose **FACS Utils → Asset Bundle → World Player** and select a local `.vrcw` file.
-3. Check that the world and project SDKs match. Review any proposed layer or collision changes before applying them. The optional setup action backs up the affected settings under `FACS_Universal_Backups`.
+3. The same window detects SDK2 or SDK3 from serialized components. It blocks playback if the SDK is unknown, mixed, incompatible with the project or the bundle targets another platform.
+   - **SDK2** requires CyanEmu 0.3.10. With CyanEmu missing, Play World stays disabled. If the bridge is missing, choose **Apply CyanEmu bridge** and confirm. The installer backs up `Assets/CyanEmu/Scripts/CyanEmuMain.cs` under `FACS_WorldPlay_Backups` before replacing it. Wait for Unity to recompile. Compatible bridges from previous releases are recognized. If the source differs from the expected layout, restore an original copy before retrying.
+   - **SDK3** uses ClientSim. Review any proposed layer or collision changes before applying them. The optional setup action backs up the affected settings under `FACS_Universal_Backups`.
 4. Click **Play World**. Stop Play Mode to return to the original scene.
+
+The reader supports UnityFS versions 6–8 with uncompressed, LZ4, LZ4HC or LZMA blocks and serialized formats 17–22. The inspection limits are 2 GiB for packed and expanded data, 128 MiB per serialized metadata section and 256 MiB for all metadata sections together. The reader needs type information and never guesses the SDK from the engine version.
 
 The SDK3 bridge defers early player Udon registration during ClientSim startup. Local simulation cannot recover missing scripts or network references. The extension package is a preview and has not been play-tested after extraction from the combined version.
 
 ## Uninstall
 
-Remove the Git package through Package Manager or move the embedded extension folder outside the project with Unity closed. Keep FACS Utilities installed. If you applied the SDK2 bridge, restore your original CyanEmu file from its backup. Review any later edits before restoring files or project settings.
+Remove the Git package through Package Manager or move the embedded extension folder outside the project with Unity closed. Keep FACS Utilities installed. If you applied the SDK2 bridge, restore the saved `CyanEmuMain.cs.bak` as `Assets/CyanEmu/Scripts/CyanEmuMain.cs`. Review any later edits before restoring files or project settings.
 
 ## Credits
 

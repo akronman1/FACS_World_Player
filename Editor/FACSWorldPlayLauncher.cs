@@ -89,6 +89,13 @@ namespace FACS.WorldPlayer.Editor
                     return;
                 }
 
+                if (sdk == "SDK2") {
+                    string reason = CyanEmuBridgeInstaller.Check(true);
+                    if (!string.IsNullOrEmpty(reason)) {
+                        EditorUtility.DisplayDialog("FACS World Play", reason, "OK");
+                        return;
+                    }
+                }
                 if (sdk=="SDK3") {
                     string settingsBlock = FACSClientSimProjectPreflight.BlockReason(true);
                     if (!string.IsNullOrEmpty(settingsBlock)) {
